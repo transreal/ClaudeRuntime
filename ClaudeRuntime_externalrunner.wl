@@ -300,6 +300,22 @@ ClaudeRegisterExternalTaskHandler["GuardedWrite",
 If[! IntegerQ[$ClaudeExternalHeldExprResultLimit],
   $ClaudeExternalHeldExprResultLimit = 1024*1024];
 
+(* 2026-11-20: \:7d50\:679c\:306e\:4e0a\:9650\:306f\:30b8\:30e7\:30d6\:3054\:3068\:306b\:4e0a\:3052\:3089\:308c\:308b (payload "ResultLimit"\:3001\:6b63\:306e\:6574\:6570\:3001\:4e0a\:9650 256 MB)\:3002
+   \:30ef\:30fc\:30af\:30d5\:30ed\:30fc\:306e\:5b9f\:884c\:306f View \:304c\:6210\:679c\:7269\:306a\:306e\:3067 1 MB \:3067\:5207\:3089\:306a\:3044 (SourceVaultRunWorkflowAsync \:304c\:6307\:5b9a)\:3002 *)
+iExtResultLimit[payload_Association] := With[{l = Lookup[payload, "ResultLimit", Automatic]},
+  If[IntegerQ[l] && l > 0, Min[l, 256*1024^2], $ClaudeExternalHeldExprResultLimit]];
+iExtResultLimit[_] := $ClaudeExternalHeldExprResultLimit;
+
+(* \:4e0a\:9650\:3092\:8d85\:3048\:305f\:7d50\:679c\:306e\:8981\:7d04: \:9802\:4e0a\:306e\:9375\:3068\:5c0f\:3055\:3044\:5024 (Status / Count / File \:306a\:3069) \:3068\:3001\:6df1\:3055\:30fb\:9577\:3055\:3067\:5207\:3063\:305f\:6587\:5b57\:5217 (\:6700\:5927 4000 \:5b57)\:3002
+   ToString[Short[..]] \:306f\:4f7f\:308f\:306a\:3044 (-script \:3067\:306f\:884c\:5e45\:304c\:7121\:9650\:5927\:3067\:77ed\:304f\:306a\:3089\:306a\:3044\:3002\:884c\:5e45\:3092\:6c7a\:3081\:3066\:3082 Grid \:3092\:542b\:3080\:3068\:6570\:5341\:4e07\:5b57)\:3002 *)
+iExtResultSummary[result_] := Module[{s, small},
+  s = Quiet @ Check[ToString[Shallow[result, {4, 8}], PageWidth -> 120], "?"];
+  If[! StringQ[s], s = "?"];
+  small = If[AssociationQ[result],
+    Select[result, ! ListQ[#] && ! AssociationQ[#] && Quiet[Check[ByteCount[#], 10^9]] <= 2048 &], <||>];
+  <|"Keys" -> If[AssociationQ[result], Keys[result], Missing["NotAssociation"]],
+    "Small" -> small, "Short" -> StringTake[s, UpTo[4000]]|>];
+
 (* HoldComplete[h[...]] / HoldComplete[h] \:306e head \:540d (\:975e\:8a55\:4fa1\:3067\:53d6\:5f97) *)
 iHeldExprHeadName[held_HoldComplete] :=
   Replace[held, {
@@ -370,12 +386,15 @@ iExtApprovedHeldExprRun[ctx_Association] :=
         <|"Status" -> "Failed", "Reason" -> "ExecutionError"|>,
       True,
         bytes = Quiet @ Check[ByteCount[result], 0];
-        If[IntegerQ[bytes] && bytes > $ClaudeExternalHeldExprResultLimit,
-          (* \:5de8\:5927\:7d50\:679c\:306f output.wxf \:80a5\:5927\:9632\:6b62\:306e\:305f\:3081\:8981\:7d04\:306b\:7f6e\:63db (v7 \[Section]10.2) *)
-          <|"Status" -> "OK", "Result" -> <|
-            "Head" -> ToString[Head[result]], "ByteCount" -> bytes,
-            "Short" -> Quiet @ Check[ToString[Short[result, 10]], "?"],
-            "Truncated" -> True|>|>,
+        If[IntegerQ[bytes] && bytes > iExtResultLimit[payload],
+          (* \:5de8\:5927\:7d50\:679c\:306f output.wxf \:80a5\:5927\:9632\:6b62\:306e\:305f\:3081\:8981\:7d04\:306b\:7f6e\:63db (v7 \[Section]10.2)\:3002
+             2026-11-20: \:8981\:7d04\:306f iExtResultSummary (\:6df1\:3055\:3068\:9577\:3055\:3067\:5207\:308a\:3001\:6587\:5b57\:6570\:306b\:3082\:4e0a\:9650)\:3002\:4ee5\:524d\:306e ToString[Short[result, 10]] \:306f
+             -script \:306e\:30ab\:30fc\:30cd\:30eb\:3067\:306f PageWidth \:304c Infinity \:306a\:306e\:3067\:77ed\:304f\:306a\:3089\:305a\:30011.1 MB \:306e\:7d50\:679c\:304c 5,100 \:4e07\:5b57\:306e "Short" \:306b\:306a\:3063\:305f
+             (Zelkova \:51fa\:6b20\:78ba\:8a8d\:30ef\:30fc\:30af\:30d5\:30ed\:30fc\:3001output.wxf 51 MB)\:3002 *)
+          <|"Status" -> "OK", "Result" -> Join[<|
+            "Head" -> ToString[Head[result]], "ByteCount" -> bytes|>,
+            iExtResultSummary[result],
+            <|"Truncated" -> True|>]|>,
           <|"Status" -> "OK", "Result" -> result|>]
     ]
   ];
