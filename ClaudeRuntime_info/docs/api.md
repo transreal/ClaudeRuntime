@@ -23,8 +23,8 @@ CreateClaudeRuntime / ClaudeRunTurn 系で使う adapter は以下の関数群�
 Required:
 "BuildContext"[input, conversationState] → ClaudeContextPacket (Association)
 "QueryProvider"[contextPacket, conversationState] → `<|"response"->"...",...|>` (同期呼び出し)。`iValidateAdapter` はこのキーの存在のみ検査するが、実際に呼ばれるのは adapter["SyncProvider"]->True の場合のみ (DAG の queryProvider ノードが同期パスを選ぶ)。
-"ParseProposal"[rawResponse] → `<|"HeldExpr"->HoldComplete[...], "TextResponse"->String, "HasProposal"->True|False|>`
-"ValidateProposal"[proposal, contextPacket] → `<|"Decision"->"Permit"|"Deny"|"NeedsApproval"|"RepairNeeded", "ReasonClass"->String, "VisibleExplanation"->String, "SanitizedExpr"->HoldComplete[...]|>`
+"ParseProposal"[rawResponse] → `<|"HeldExpr"->HoldComplete[...], "TextResponse"->String, "HasProposal"->True|False|>`。コードブロックはあるのに式として読めなかったときは `"HasProposal"->False` に `"SyntaxError"->String` (位置の報告) と `"RawCode"->String` を添える。空でない SyntaxError があると、runtime は TextOnly にする前に ValidateProposal を呼び、"RepairNeeded" が返れば修復ターンに回す (MaxValidationRepairs か MaxTotalSteps が尽きているとき、ほかの判定が返ったときは従来どおり TextOnly で終える)
+"ValidateProposal"[proposal, contextPacket] → `<|"Decision"->"Permit"|"Deny"|"NeedsApproval"|"RepairNeeded", "ReasonClass"->String, "VisibleExplanation"->String, "SanitizedExpr"->HoldComplete[...]|>`。contextPacket には `"ValidationRepairsLeft"->Integer` (プロファイルの MaxValidationRepairs の残り) が添えられる。0 のときに "RepairNeeded" を返すとターンは失敗で終わる
 "ExecuteProposal"[proposal, validationResult] → `<|"Success"->True|False, "RawResult"->..., "Error"->None|String|>` (非同期実行トークンを返す場合は下記 Phase 32 参照)
 "RedactResult"[executionResult, contextPacket] → `<|"RedactedResult"->..., "Summary"->String|>`
 "ShouldContinue"[redactedResult, conversationState, turnCount] → True|False

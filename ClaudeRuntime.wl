@@ -1181,6 +1181,30 @@ iStepParseProposal[runtimeId_String, adapter_Association,
     proposal
   ];
 
+(* 2026-12-27 (muse glimmer2.nb): コードブロックはあるのに式として読めなかった回答 (HasProposal = False, SyntaxError に位置の報告)。
+   2026-08-29 に adapter の ValidateProposal が修復ターンへ回すようにしたが、この下の「HasProposal が無ければ TextOnly」が先に
+   終えていたので、実際のターンでは一度も届かず、壊れたコードをノートブックに書いて「完了」になっていた。adapter に先に尋ね、
+   修復を求められたときだけ従う。修復か手数の予算が無いときは None (従来どおり TextOnly で終え、コードは注意書き付きで残る:
+   ここで RepairNeeded を返すと、予算切れの失敗になって回答ごと消える) *)
+(* 2026-12-27: 修復ターンの残り回数を adapter に伝える。上限はプロファイルで違い (Eval 3・UpdatePackage 2・Planner 0)、
+   残りが無いのに RepairNeeded を返すと、承認の問い合わせにならずに「予算切れの失敗」で終わるため *)
+iWithRepairsLeft[runtimeId_String, contextPacket_Association] :=
+  With[{rt = $iClaudeRuntimes[runtimeId]},
+    Append[contextPacket, "ValidationRepairsLeft" -> Max[0,
+      Lookup[Lookup[Lookup[rt, "RetryPolicy", <||>], "Limits", <||>], "MaxValidationRepairs", 0] -
+        Lookup[Lookup[rt, "BudgetsUsed", <||>], "MaxValidationRepairs", 0]]]];
+iWithRepairsLeft[_, contextPacket_] := contextPacket;
+
+iUnparsedCodeValidation[runtimeId_String, adapter_Association, proposal_Association] :=
+  Module[{syn = Lookup[proposal, "SyntaxError", ""], res},
+    If[!StringQ[syn] || syn === "" || !KeyExistsQ[adapter, "ValidateProposal"] ||
+       iBudgetExhaustedQ[runtimeId, "MaxValidationRepairs"] ||
+       iBudgetExhaustedQ[runtimeId, "MaxTotalSteps"], Return[None, Module]];
+    res = Quiet[adapter["ValidateProposal"][proposal,
+      iWithRepairsLeft[runtimeId, $iClaudeRuntimes[runtimeId]["LastContextPacket"]]]];
+    If[AssociationQ[res] && Lookup[res, "Decision", ""] === "RepairNeeded", res, None]];
+iUnparsedCodeValidation[___] := None;
+
 iStepValidateProposal[runtimeId_String, adapter_Association,
     job_Association] :=
   Module[{proposal, contextPacket, validationResult, rt,
@@ -1207,8 +1231,11 @@ iStepValidateProposal[runtimeId_String, adapter_Association,
           iAppendEvent[runtimeId, <|"Type" -> "ToolUseDetected",
             "ToolCount" -> Length[Lookup[proposal, "ToolCalls", {}]]|>];
           Return[toolResult]]];
-      Module[{textResult = <|"Decision" -> "TextOnly",
-                "TextResponse" -> Lookup[proposal, "TextResponse", ""]|>,
+      Module[{textResult = Replace[
+                iUnparsedCodeValidation[runtimeId, adapter, proposal],
+                Except[_Association] :>
+                  <|"Decision" -> "TextOnly",
+                    "TextResponse" -> Lookup[proposal, "TextResponse", ""]|>],
               cur},
         cur = $iClaudeRuntimes[runtimeId];
         cur["LastValidationResult"] = textResult;
@@ -1276,7 +1303,7 @@ iStepValidateProposal[runtimeId_String, adapter_Association,
          Quiet のみ使用 (Check は無害なメッセージもキャッチしてしまう)。
          結果が Association でない場合は後続の AssociationQ チェックで Deny になる。 *)
       validationResult = Quiet[
-        adapter["ValidateProposal"][proposal, contextPacket]],
+        adapter["ValidateProposal"][proposal, iWithRepairsLeft[runtimeId, contextPacket]]],
       (* ── adapter に ValidateProposal が無い場合のみ: Runtime 側で直接
          head チェック ($NBDenyHeads/$NBApprovalHeads ブラックリスト) ── *)
       heads = Quiet @ Check[
