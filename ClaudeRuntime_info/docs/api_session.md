@@ -53,7 +53,7 @@ cursor (`<|"Attempt"->_, "EventSeq"->_|>`) 以降の control event を返す (§
 
 ### ClaudeRuntimeSessionCommand[sessionId, command] → Association
 SessionCommand を冪等に受理する (§7.8: CommandId dedup / Attempt 不一致は Rejected["StaleAttempt"] / ExpectedAfterEventSeq 不一致は Rejected["StaleContext"]、Cancel のみ stale context を免除)。
-→ `<|"Status"->("Accepted"|"AlreadyAccepted"|"Rejected"|"Unavailable"), "CommandId"->_, "Reason"->_|>`。CommandId 欠落は Rejected("InvalidCommand: missing CommandId")、GrantBudget の Version 不正/非増加は Rejected("StaleBudgetGrantVersion")。受理時は CommandAccepted event、Cancel は更に Cancelled event を積み Status を "Cancelled" にする。GrantScopedApproval の ToolCallId は `command["PayloadRefs"]["ToolCallId"]`。
+→ `<|"Status"->("Accepted"|"AlreadyAccepted"|"Rejected"|"Unavailable"), "CommandId"->_, "Reason"->_|>`。CommandId 欠落は Rejected("InvalidCommand: missing CommandId")、GrantBudget の Version 不正/非増加は Rejected("StaleBudgetGrantVersion")。受理時は CommandAccepted event、Cancel は更に Cancelled event を積み Status を "Cancelled" にする。GrantScopedApproval の ToolCallId は `command["PayloadRefs"]["ToolCallId"]`。session 不在/Disposed は Unavailable (Reason="NoSuchSession")。
 
 ### ClaudeRuntimeStopSession[sessionId, reason] → Association
 runtime を cancel し Cancelled event (Reason 付き、既に terminal なら積まない) を journal に積んで session を閉じる。reason の既定は "Stopped"。

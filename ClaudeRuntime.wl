@@ -1195,6 +1195,14 @@ iWithRepairsLeft[runtimeId_String, contextPacket_Association] :=
         Lookup[Lookup[rt, "BudgetsUsed", <||>], "MaxValidationRepairs", 0]]]];
 iWithRepairsLeft[_, contextPacket_] := contextPacket;
 
+(* 2026-12-28: 式を一度実行したあとの「文章だけの回答」を完了と数える前に、adapter に見せる (任意のキー "TextAnswerHint")。
+   「まず…を確認します」と予告だけしてコードが無い回答がそのまま完了になっていた (実機: muse-glimmer で 8 回中 3 回)。
+   文字列が返ったら、それを添えて書き直しを頼む。空文字列なら従来どおり完了 *)
+iTextAnswerHint[adapter_Association, text_String] :=
+  If[KeyExistsQ[adapter, "TextAnswerHint"],
+    Replace[Quiet[adapter["TextAnswerHint"][text]], Except[_String] -> ""], ""];
+iTextAnswerHint[___] := "";
+
 iUnparsedCodeValidation[runtimeId_String, adapter_Association, proposal_Association] :=
   Module[{syn = Lookup[proposal, "SyntaxError", ""], res},
     If[!StringQ[syn] || syn === "" || !KeyExistsQ[adapter, "ValidateProposal"] ||
@@ -1467,6 +1475,14 @@ iStepDispatchDecision[runtimeId_String, adapter_Association,
               "The local Mathematica kernel evaluates your code blocks and displays the results."];
             <|"Outcome" -> "RepairScheduled"|>,
             
+            With[{textHint = If[Length[prevCodeTurns] === 0, "", iTextAnswerHint[adapter, textResp]]},
+            If[textHint =!= "" && ! iBudgetExhaustedQ[runtimeId, "MaxTotalSteps"] &&
+               iConsumeBudget[runtimeId, "MaxFormatRetries"],
+            iAppendEvent[runtimeId, <|"Type" -> "TextOnlyRepair",
+              "Reason" -> "A next step is announced without code"|>];
+            iScheduleRepairTurn[runtimeId, <|"Hint" -> textHint, "Previous" -> None|>];
+            <|"Outcome" -> "RepairScheduled"|>,
+            
             (* 過去にコード実行済み or repair 予算切れ → 完了 *)
             rt["ConversationState"] = <|
               "Messages"    -> iCompactConversationHistory[
@@ -1485,6 +1501,7 @@ iStepDispatchDecision[runtimeId_String, adapter_Association,
             iUpdateStatus[runtimeId, "Done"];
             <|"Outcome" -> "TextOnly",
               "TextResponse" -> textResp|>
+            ]]
           ]
         ],
       

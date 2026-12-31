@@ -183,8 +183,10 @@ iAtomicWriteJSON[path_String, assoc_Association] :=
   Module[{tmp},
     tmp = path <> ".tmp";
     Quiet @ Export[tmp, assoc, "JSON"];
-    Quiet @ If[FileExistsQ[path], DeleteFile[path]];
-    Quiet @ RenameFile[tmp, path];
+    (* 2026-12-29: the existing file is no longer deleted first; one overwriting rename
+       replaces it, so a rename that fails leaves the old content. *)
+    If[! StringQ[Quiet @ RenameFile[tmp, path, OverwriteTarget -> True]],
+      Quiet @ DeleteFile[tmp]];
     path
   ];
 

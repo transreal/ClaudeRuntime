@@ -248,9 +248,10 @@ iRtJournalPersist[sid_String, ev_Association] :=
         ".wxf"}];
       tmp = path <> ".tmp-" <> ToString[$ProcessID];
       Export[tmp, ev, "WXF"];
-      If[FileExistsQ[path], Quiet @ DeleteFile[path]];
-      RenameFile[tmp, path];
-      path],
+      (* 2026-12-29: 既存のファイルを先に消さず、上書きの改名 1 回で置き換える。改名が失敗しても元の内容が残る *)
+      If[StringQ[Quiet @ RenameFile[tmp, path, OverwriteTarget -> True]],
+        path,
+        Quiet @ DeleteFile[tmp]; $Failed]],
     $Failed];
 
 (* control event を組み立てて journal に積む。EventSeq は attempt 内で
@@ -928,8 +929,9 @@ iRtAtomicExport[path_String, expr_] :=
         CreateIntermediateDirectories -> True]];
     tmp = path <> ".tmp-" <> ToString[$ProcessID];
     Export[tmp, expr, "WXF"];
-    If[FileExistsQ[path], Quiet @ DeleteFile[path]];
-    RenameFile[tmp, path];
+    (* 2026-12-29: 既存のファイルを先に消さず、上書きの改名 1 回で置き換える。改名が失敗しても元の内容が残る *)
+    If[! StringQ[RenameFile[tmp, path, OverwriteTarget -> True]],
+      Quiet @ DeleteFile[tmp]];
     path
   ];
 
